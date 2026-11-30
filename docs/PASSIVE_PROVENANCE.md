@@ -163,6 +163,11 @@ these checks cannot rule out an adversarial change-and-restore on a compromised
 host. Dpkg state is checked again after provenance collection; unstable captures
 discard all official-origin classifications.
 
+Verification is skipped (`verification_skipped_low_memory`, every origin unknown)
+when `MemAvailable` is below 64 MiB, or below 128 MiB on Debian (sqv), with an
+index compressed as anything but gzip, or when apt's list directory cannot be
+read. The limits come from the measurement in `releases/0.4.49.md`.
+
 The verifier has a 45-second context inside the existing capture deadline, at
 most 16 indexes, 128 MiB per decompressed index and 256 MiB in total. Directory
 enumerations stop at 4,096 entries. Checksum lists are capped at 4 MiB and 8,192
