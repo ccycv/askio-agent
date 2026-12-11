@@ -86,10 +86,11 @@ func NewServer(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) Start(ctx context.Context) error {
+func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 
-	// Transparent proxy endpoints.
+	// Inventory enrollment is direct-host only. Keep the inventory
+	// endpoints outside this explicit forwarding list (docs/ENROLLMENT.md).
 	paths := []string{
 		"/monitor-agent-heartbeat",
 		"/monitor-agent-config",
@@ -103,9 +104,13 @@ func (s *Server) Start(ctx context.Context) error {
 		mux.HandleFunc(p, s.handleProxy)
 	}
 
+	return mux
+}
+
+func (s *Server) Start(ctx context.Context) error {
 	s.server = &http.Server{
 		Addr:      s.listenAddr,
-		Handler:   mux,
+		Handler:   s.routes(),
 		TLSConfig: s.tlsConfig,
 	}
 
@@ -365,9 +370,6 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set("Authorization", "Bearer "+s.cloudToken)
 	req.Header.Set("X-Forwarded-Server-Id", serverID)
-	if strings.HasSuffix(r.URL.Path, "/monitor-agent-inventory-complete") && r.Header.Get("X-Askio-Inventory-Recovery") == "recapture-v1" {
-		req.Header.Set("X-Askio-Inventory-Recovery", "recapture-v1")
-	}
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {

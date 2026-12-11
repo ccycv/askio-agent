@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,14 +15,10 @@ func TestGatewayProxy_ForwardsWithForwardedServerID(t *testing.T) {
 	// Fake cloud endpoint.
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Forwarded-Server-Id") != "srv" {
-			t.Fatalf("missing/incorrect X-Forwarded-Server-Id: %q", r.Header.Get("X-Forwarded-Server-Id"))
+			t.Errorf("missing/incorrect X-Forwarded-Server-Id: %q", r.Header.Get("X-Forwarded-Server-Id"))
 		}
-		expected := ""
-		if r.URL.Path == "/monitor-agent-inventory-complete" {
-			expected = "recapture-v1"
-		}
-		if got := r.Header.Get("X-Askio-Inventory-Recovery"); got != expected {
-			t.Errorf("recovery header %q on %s", got, r.URL.Path)
+		if r.URL.Path != "/monitor-agent-heartbeat" || r.Header.Get("X-Askio-Inventory-Recovery") != "" {
+			t.Errorf("unexpected forwarded request or recovery header on %s", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
@@ -33,36 +28,40 @@ func TestGatewayProxy_ForwardsWithForwardedServerID(t *testing.T) {
 	key := []byte("secret")
 	tok := makeToken("srv", time.Now().Add(10*time.Minute), key)
 
-	// Use httptest TLS server with handlerProxy.
-	gatewaySrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// minimal injected server fields
-		gs := &Server{
-			cloudBase:  mustParseURL(t, cloud.URL),
-			cloudToken: "cloudtok",
-			key:        key,
-			httpClient: &http.Client{Timeout: 5 * time.Second},
-		}
-		gs.handleProxy(w, r)
-	}))
+	gs := &Server{
+		cloudBase: mustParseURL(t, cloud.URL), cloudToken: "cloudtok", key: key,
+		httpClient: &http.Client{Timeout: 5 * time.Second},
+	}
+	gatewaySrv := httptest.NewTLSServer(gs.routes())
 	defer gatewaySrv.Close()
 
-	client := gatewaySrv.Client()
-	client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-
-	for _, path := range []string{"/monitor-agent-heartbeat", "/monitor-agent-inventory-complete"} {
-		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, gatewaySrv.URL+path, mustJSONReader(map[string]any{"server_id": "srv"}))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Askio-Inventory-Recovery", "recapture-v1")
-		req.Header.Set("Authorization", "Bearer "+tok)
-
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("request failed: %v", err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			t.Fatalf("expected 200, got %d", resp.StatusCode)
-		}
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/monitor-agent-heartbeat", http.StatusOK},
+		{"/monitor-agent-inventory-claim", http.StatusNotFound},
+		{"/monitor-agent-inventory-page", http.StatusNotFound},
+		{"/monitor-agent-inventory-complete", http.StatusNotFound},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			// Even an authenticated host with a valid server_id cannot proxy inventory.
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, gatewaySrv.URL+tc.path, mustJSONReader(map[string]any{"server_id": "srv"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Askio-Inventory-Recovery", "recapture-v1")
+			req.Header.Set("Authorization", "Bearer "+tok)
+			resp, err := gatewaySrv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("got %d, want %d", resp.StatusCode, tc.want)
+			}
+		})
 	}
 }
 
