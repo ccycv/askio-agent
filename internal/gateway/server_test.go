@@ -18,6 +18,13 @@ func TestGatewayProxy_ForwardsWithForwardedServerID(t *testing.T) {
 		if r.Header.Get("X-Forwarded-Server-Id") != "srv" {
 			t.Fatalf("missing/incorrect X-Forwarded-Server-Id: %q", r.Header.Get("X-Forwarded-Server-Id"))
 		}
+		expected := ""
+		if r.URL.Path == "/monitor-agent-inventory-complete" {
+			expected = "recapture-v1"
+		}
+		if got := r.Header.Get("X-Askio-Inventory-Recovery"); got != expected {
+			t.Errorf("recovery header %q on %s", got, r.URL.Path)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	}))
@@ -42,17 +49,20 @@ func TestGatewayProxy_ForwardsWithForwardedServerID(t *testing.T) {
 	client := gatewaySrv.Client()
 	client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 
-	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, gatewaySrv.URL+"/monitor-agent-heartbeat", mustJSONReader(map[string]any{"server_id": "srv"}))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+tok)
+	for _, path := range []string{"/monitor-agent-heartbeat", "/monitor-agent-inventory-complete"} {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, gatewaySrv.URL+path, mustJSONReader(map[string]any{"server_id": "srv"}))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Askio-Inventory-Recovery", "recapture-v1")
+		req.Header.Set("Authorization", "Bearer "+tok)
 
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("expected 200, got %d", resp.StatusCode)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("expected 200, got %d", resp.StatusCode)
+		}
 	}
 }
 

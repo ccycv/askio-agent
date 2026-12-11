@@ -365,6 +365,9 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set("Authorization", "Bearer "+s.cloudToken)
 	req.Header.Set("X-Forwarded-Server-Id", serverID)
+	if strings.HasSuffix(r.URL.Path, "/monitor-agent-inventory-complete") && r.Header.Get("X-Askio-Inventory-Recovery") == "recapture-v1" {
+		req.Header.Set("X-Askio-Inventory-Recovery", "recapture-v1")
+	}
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
