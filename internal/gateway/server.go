@@ -86,10 +86,11 @@ func NewServer(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) Start(ctx context.Context) error {
+func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 
-	// Transparent proxy endpoints.
+	// Inventory enrollment is direct-host only. Keep the inventory
+	// endpoints outside this explicit forwarding list (docs/ENROLLMENT.md).
 	paths := []string{
 		"/monitor-agent-heartbeat",
 		"/monitor-agent-config",
@@ -103,9 +104,13 @@ func (s *Server) Start(ctx context.Context) error {
 		mux.HandleFunc(p, s.handleProxy)
 	}
 
+	return mux
+}
+
+func (s *Server) Start(ctx context.Context) error {
 	s.server = &http.Server{
 		Addr:      s.listenAddr,
-		Handler:   mux,
+		Handler:   s.routes(),
 		TLSConfig: s.tlsConfig,
 	}
 

@@ -103,3 +103,41 @@ func TestInventoryRefusesRedirectUnknownOversizeAndRawErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyExplicitTerminalCompletionsRequireRecapture(t *testing.T) {
+	for _, c := range []struct {
+		status  int
+		body    string
+		retired bool
+	}{
+		{400, `{"error":"INVENTORY_CAPTURE_MISMATCH","recovery":"recapture"}`, true},
+		{400, `{"error":"INVENTORY_CAPTURE_LIMIT","recovery":"recapture"}`, true},
+		{400, `{"error":"INVALID_INVENTORY_BODY","recovery":"recapture"}`, true},
+		{400, `{"error":"INVENTORY_CAPTURE_MISMATCH"}`, false},
+		{400, `{"error":"INVENTORY_FUTURE_CAPTURE","recovery":"recapture"}`, false},
+		{400, "proxy private error", false},
+		{409, `{"error":"INVENTORY_REQUEST_INCOMPLETE"}`, false},
+		{409, `{"error":"INVENTORY_REQUEST_CONFLICT"}`, true},
+		{409, `{"error":"INVENTORY_REQUEST_EXPIRED"}`, true},
+		{409, `{"error":"INVENTORY_STALE_CAPTURE","recovery":"recapture"}`, true},
+		{429, `{"error":"INVENTORY_CAPTURE_LIMIT","recovery":"recapture"}`, false},
+		{503, `{"error":"INVENTORY_CAPTURE_MISMATCH","recovery":"recapture"}`, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Askio-Inventory-Recovery") != "recapture-v1" {
+				t.Error("missing opt in")
+			}
+			w.WriteHeader(c.status)
+			fmt.Fprint(w, c.body)
+		}))
+		client, err := New(Options{BaseURL: server.URL, Token: "synthetic"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = client.CompleteInventory(context.Background(), vulnerability.Completion{})
+		server.Close()
+		if err == nil || (err == vulnerability.ErrCaptureRejected) != c.retired || strings.Contains(err.Error(), c.body) {
+			t.Errorf("%d %s: %v", c.status, c.body, err)
+		}
+	}
+}
