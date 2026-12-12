@@ -16,7 +16,7 @@ This document covers how an `askio-monitor` build becomes a release candidate, h
   - the heartbeat `agent_version`;
   - the migration enrollment check against `AGENT_RELEASE_VERSION`;
   - the installers' and agent-update script's version checks.
-- `0.4.49` ([notes](releases/0.4.49.md)) is the last promoted version: source `4bdaf4e9…`, SHA-256 `3eaf22fe…` (promoted 2026-11-30). The next candidate is `0.4.50` ([notes](releases/0.4.50.md)), which stops a reclaimed `/proc` inode from marking a capture as unstable.
+- The promoted release is [0.4.50](releases/0.4.50.md), source `ec30cb5e…`, SHA-256 `70592c4c…`. The next candidate is [0.4.51](releases/0.4.51.md) for inventory recovery.
 - Git tags are optional, and creating one is the owner's decision. If `HEAD` carries any `v*` tag, `scripts/release-build.sh` requires it to be exactly `v<VERSION>`.
 
 ## `--version` output contract
