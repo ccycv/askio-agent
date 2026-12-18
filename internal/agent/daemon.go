@@ -33,6 +33,7 @@ const (
 )
 
 type Daemon struct {
+	window heartbeatWindow
 	logger *slog.Logger
 	cfg    cfgpkg.Config
 	api    *api.Client
@@ -243,7 +244,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 }
 
 func (d *Daemon) postHeartbeat(ctx context.Context) error {
-	cpuPercent, _ := getSystemCPUPercent(800 * time.Millisecond)
+	var cpuPercent, stealPercent *float64
 	memPercent, _ := getSystemMemoryPercent()
 	memBreakdown, _ := getSystemMemoryBreakdown()
 	disks, hasMultiDisks, rootDiskPct, _ := getDiskUsage()
@@ -253,17 +254,22 @@ func (d *Daemon) postHeartbeat(ctx context.Context) error {
 	for _, dsk := range disks {
 		deviceBases[blockDeviceBase(dsk.Device)] = true
 	}
-	sampled, _ := sampleHostResources(800*time.Millisecond, deviceBases)
+	sampled, _ := d.window.sample(deviceBases)
+	if sampled != nil {
+		cpuPercent = sampled.CPUPercent
+		stealPercent = sampled.StealPercent
+	}
 
 	caps := d.snapshotDetectedCapabilities()
 	reportedCapabilities := map[string]any{
-		"audit":          true,
-		"audit_config":   map[string]any{"mode": "read_only", "frameworks": []string{"nis2"}, "bundle_version": "2026.05"},
-		"monitoring":     true,
-		"operations":     true,
-		"handlers":       operations.DefaultRegistry(d.remEngExec(), d.cfg.Operations).IDs(),
-		"playbooks":      d.remEng.IDs(),
-		"privilege_mode": string(d.cfg.PrivilegeMode),
+		"audit":           true,
+		"audit_config":    map[string]any{"mode": "read_only", "frameworks": []string{"nis2"}, "bundle_version": "2026.05"},
+		"monitoring":      true,
+		"local_health_v1": true,
+		"operations":      true,
+		"handlers":        operations.DefaultRegistry(d.remEngExec(), d.cfg.Operations).IDs(),
+		"playbooks":       d.remEng.IDs(),
+		"privilege_mode":  string(d.cfg.PrivilegeMode),
 		"operations_config": map[string]any{
 			"command_run":       true,
 			"command_run_shell": d.cfg.Operations != nil && d.cfg.Operations.AllowShell,
@@ -301,6 +307,7 @@ func (d *Daemon) postHeartbeat(ctx context.Context) error {
 		"timestamp":              time.Now().UTC(),
 		"privilege_mode":         string(d.cfg.PrivilegeMode),
 		"cpu_percent":            cpuPercent,
+		"cpu_steal_percent":      stealPercent,
 		"memory_percent":         memPercent,
 		"memory":                 memBreakdown,
 		"has_multiple_disks":     hasMultiDisks,
@@ -335,6 +342,9 @@ func (d *Daemon) postHeartbeat(ctx context.Context) error {
 		"os_info":               detectOS(),
 		"detected_capabilities": caps,
 		"capabilities":          reportedCapabilities,
+	}
+	if snapshot := localHealth(); snapshot != nil {
+		payload["local_health"] = snapshot
 	}
 	if status := d.inventoryStatusReport(); status != nil {
 		payload["inventory_status"] = status

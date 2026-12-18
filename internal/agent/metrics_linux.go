@@ -12,6 +12,7 @@ import (
 )
 
 type cpuTimes struct {
+	Steal uint64
 	Idle  uint64
 	Total uint64
 }
@@ -66,14 +67,21 @@ func readCPUTimes() (cpuTimes, error) {
 		nums = append(nums, n)
 	}
 	var total uint64
-	for _, n := range nums {
+	for i, n := range nums {
+		if i >= 8 {
+			break
+		} // guest ticks already included in user/nice
 		total += n
 	}
 	idle := nums[3]
 	if len(nums) > 4 {
 		idle += nums[4] // iowait
 	}
-	return cpuTimes{Idle: idle, Total: total}, nil
+	var steal uint64
+	if len(nums) > 7 {
+		steal = nums[7]
+	}
+	return cpuTimes{Idle: idle, Total: total, Steal: steal}, nil
 }
 
 func getSystemMemoryPercent() (*float64, error) {

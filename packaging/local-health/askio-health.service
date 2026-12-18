@@ -1,0 +1,21 @@
+[Unit]
+Description=Read-only local service health measurements
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/askio-health/collect.py
+RuntimeDirectory=askio-health
+RuntimeDirectoryPreserve=yes
+RuntimeDirectoryMode=0750
+Group=askio-agent
+UMask=0027
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=128M
+TimeoutStartSec=45
+StandardOutput=null
+StandardError=null
