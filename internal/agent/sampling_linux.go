@@ -31,48 +31,35 @@ type TopProcess struct {
 }
 
 type sampleResult struct {
-	CPUPercent *float64
-	Disk       []DiskLatency
-	DiskAvg    map[string]*float64
-	TopCPU     []TopProcess
-	TopMem     []TopProcess
+	CPUPercent   *float64
+	StealPercent *float64
+	Disk         []DiskLatency
+	DiskAvg      map[string]*float64
+	TopCPU       []TopProcess
+	TopMem       []TopProcess
 }
 
-// sampleHostResources collects time-delta based metrics in a single sampling window.
-// deviceBases is a set of base devices (e.g. /dev/sda, /dev/nvme0n1) to include.
-func sampleHostResources(sample time.Duration, deviceBases map[string]bool) (*sampleResult, error) {
-	if sample <= 0 {
-		sample = 800 * time.Millisecond
-	}
+type heartbeatWindow struct {
+	at    time.Time
+	cpu   cpuTimes
+	disks map[string]diskStats
+	procs map[int]procSnap
+}
 
-	// CPU times
-	cpuA, err := readCPUTimes()
-	if err != nil {
-		return nil, err
-	}
-
-	// Disk stats
-	diskA, err := readDiskstats()
-	if err != nil {
-		// tolerate
-		diskA = map[string]diskStats{}
-	}
-
-	// Process snapshots
-	procsA := readProcSnapshot()
-
-	time.Sleep(sample)
-
+func (w *heartbeatWindow) sample(deviceBases map[string]bool) (*sampleResult, error) {
 	cpuB, err := readCPUTimes()
 	if err != nil {
 		return nil, err
 	}
-	diskB, err := readDiskstats()
-	if err != nil {
-		diskB = map[string]diskStats{}
-	}
+	now := time.Now()
+	diskB, _ := readDiskstats()
 	procsB := readProcSnapshot()
-
+	cpuA, diskA, procsA := w.cpu, w.disks, w.procs
+	elapsed := now.Sub(w.at)
+	*w = heartbeatWindow{now, cpuB, diskB, procsB}
+	if elapsed <= 0 || cpuA.Total == 0 || cpuB.Total <= cpuA.Total || cpuB.Idle < cpuA.Idle || cpuB.Steal < cpuA.Steal {
+		return nil, nil
+	}
 	// system CPU percent
 	dTotal := float64(cpuB.Total - cpuA.Total)
 	var cpuPct *float64
@@ -83,7 +70,8 @@ func sampleHostResources(sample time.Duration, deviceBases map[string]bool) (*sa
 		cpuPct = &used
 	}
 
-	sec := sample.Seconds()
+	steal := round1(float64(cpuB.Steal-cpuA.Steal) / dTotal * 100)
+	sec := elapsed.Seconds()
 	if sec <= 0 {
 		sec = 1
 	}
@@ -159,7 +147,7 @@ func sampleHostResources(sample time.Duration, deviceBases map[string]bool) (*sa
 	procs := make([]TopProcess, 0, len(procsB))
 	for pid, pb := range procsB {
 		pa, ok := procsA[pid]
-		if !ok {
+		if !ok || pa.Name != pb.Name || pb.CPUTicks < pa.CPUTicks {
 			continue
 		}
 		dProc := float64(pb.CPUTicks - pa.CPUTicks)
@@ -186,7 +174,7 @@ func sampleHostResources(sample time.Duration, deviceBases map[string]bool) (*sa
 	}
 
 	_ = runtime.NumCPU() // keep import stable if we later change cpu percent semantics
-	return &sampleResult{CPUPercent: cpuPct, Disk: lat, DiskAvg: avg, TopCPU: topCPU, TopMem: topMem}, nil
+	return &sampleResult{CPUPercent: cpuPct, StealPercent: &steal, Disk: lat, DiskAvg: avg, TopCPU: topCPU, TopMem: topMem}, nil
 }
 
 type diskStats struct {

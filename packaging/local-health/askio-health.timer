@@ -1,0 +1,9 @@
+[Unit]
+Description=Sample locally approved services
+[Timer]
+OnBootSec=10
+OnUnitActiveSec=55
+RandomizedDelaySec=4
+AccuracySec=1
+[Install]
+WantedBy=timers.target
