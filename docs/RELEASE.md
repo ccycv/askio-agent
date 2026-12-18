@@ -16,7 +16,7 @@ This document covers how an `askio-monitor` build becomes a release candidate, h
   - the heartbeat `agent_version`;
   - the migration enrollment check against `AGENT_RELEASE_VERSION`;
   - the installers' and agent-update script's version checks.
-- The promoted release is [0.4.50](releases/0.4.50.md), source `ec30cb5e…`, SHA-256 `70592c4c…`. The next candidate is [0.4.51](releases/0.4.51.md) for inventory recovery.
+- [0.4.52](releases/0.4.52.md) is the local service health candidate following [0.4.51](releases/0.4.51.md). Candidate documentation does not establish promotion or enrollment.
 - Git tags are optional, and creating one is the owner's decision. If `HEAD` carries any `v*` tag, `scripts/release-build.sh` requires it to be exactly `v<VERSION>`.
 
 ## `--version` output contract
